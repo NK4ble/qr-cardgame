@@ -238,7 +238,7 @@
 <script>
 (function () {
   'use strict';
-  var VERSION = '1.0';
+  var VERSION = '1.1';
   var KEY = 'qrkartenspiel.v1', TKEY = 'qrkartenspiel.token', PKEY = 'qrkartenspiel.pkce';
   var NATIVE_REDIRECT = 'qrkartenspiel://callback';
   var SCOPES = 'user-modify-playback-state user-read-playback-state';
@@ -368,13 +368,14 @@
   var Nat = {
     connP: null, waitP: null, connected: false,
     isConnected: function () { try { return !!window.AndroidSpotify.isConnected(); } catch (e) { return false; } },
-    connect: function () {
+    connect: function (force) {
       if (this.isConnected()) { this.connected = true; return Promise.resolve(); }
       if (!set.clientId) return Promise.reject(spErr('noClientId'));
-      if (this.connP) return this.connP.p;
+      if (this.connP && !force) return this.connP.p;
+      if (this.connP) { this.connP.rej(spErr('superseded')); this.connP = null; }
       var o = {}; o.p = new Promise(function (res, rej) { o.res = res; o.rej = rej; });
       this.connP = o;
-      window.AndroidSpotify.connect(set.clientId, NATIVE_REDIRECT);
+      window.AndroidSpotify.connect(set.clientId, NATIVE_REDIRECT, !!force);
       return o.p;
     },
     play: async function (uri, frac, lead) {
@@ -396,6 +397,7 @@
       renderStatus();
     }
     else if (m.type === 'disconnected') { Nat.connected = false; renderStatus(); }
+    else if (m.type === 'progress') { $('#spHint').textContent = m.message || ''; }
     else if (m.type === 'started') { if (Nat.waitP) { Nat.waitP.res(m.start || 0); Nat.waitP = null; } }
     else if (m.type === 'playError') { if (Nat.waitP) { Nat.waitP.rej(spErr('native', m.message, { kind: 'play' })); Nat.waitP = null; } }
   };
@@ -414,6 +416,9 @@
     if (k === 'NotLoggedInException') return 'Melde dich zuerst in der Spotify-App an.';
     if (k === 'UserNotAuthorizedException' || k === 'AuthenticationFailedException') return 'Spotify hat die Verbindung abgelehnt. Prüfe im Dashboard Client ID, Paketname, SHA1-Fingerabdruck und Redirect URI. (' + (e.message || k) + ')';
     if (k === 'OfflineModeException') return 'Spotify ist im Offline-Modus.';
+    if (k === 'Timeout') return 'Die Spotify-App antwortet nicht. Öffne Spotify, spiel kurz einen Song, komm zurück und tippe noch einmal auf „Mit Spotify verbinden“.';
+    if (k === 'AuthCancelled') return 'Die Spotify-Zustimmung wurde abgebrochen.';
+    if (k === 'AuthError') return 'Spotify hat die Anmeldung abgelehnt: ' + (e.message || '') + '. Prüfe im Dashboard Paketname, SHA1 und Redirect URI qrkartenspiel://callback.';
     if (k === 'UnsupportedFeatureVersionException') return 'Bitte die Spotify-App aktualisieren.';
     return 'Das hat nicht geklappt: ' + ((e && e.message) || 'unbekannter Fehler');
   }
@@ -641,8 +646,8 @@
   async function connect() {
     if (!set.clientId) { openSheet(); toast('Trage zuerst die Client ID ein.'); $('#clientId').focus(); return; }
     $('#spHint').textContent = native ? 'Verbinde mit der Spotify-App …' : '';
-    try { await (native ? Nat.connect() : Web.login()); $('#spHint').textContent = ''; }
-    catch (e) { $('#spHint').textContent = errText(e); }
+    try { await (native ? Nat.connect(true) : Web.login()); $('#spHint').textContent = ''; }
+    catch (e) { if (!(e && e.code === 'superseded')) { $('#spHint').textContent = errText(e); if ($('#sheet').hidden) toast(errText(e), 7000); } }
     renderStatus();
   }
   async function loadDevices(quiet) {

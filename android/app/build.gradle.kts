@@ -18,6 +18,11 @@ android {
         targetSdk = 36
         versionCode = buildNo
         versionName = "1.0.$buildNo"
+
+        // für die Spotify-Anmeldung (Redirect URI qrkartenspiel://callback)
+        manifestPlaceholders["redirectSchemeName"] = "qrkartenspiel"
+        manifestPlaceholders["redirectHostName"] = "callback"
+        manifestPlaceholders["redirectPathPattern"] = ".*"
     }
 
     signingConfigs {
@@ -69,6 +74,7 @@ kotlin {
 dependencies {
     // Spotify App Remote SDK 0.8.0, wird vom Build-Workflow nach app/libs geladen
     implementation(files("libs/spotify-app-remote-release-0.8.0.aar"))
+    implementation("com.spotify.android:auth:2.1.0")
     implementation("com.google.code.gson:gson:2.11.0")
     implementation("androidx.webkit:webkit:1.12.1")
 }

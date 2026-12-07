@@ -1,6 +1,8 @@
 package de.qrkarten.spiel
 
 import android.app.Activity
+import android.content.Context
+import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import android.webkit.JavascriptInterface
@@ -9,10 +11,14 @@ import com.spotify.android.appremote.api.Connector
 import com.spotify.android.appremote.api.SpotifyAppRemote
 import com.spotify.protocol.client.Subscription
 import com.spotify.protocol.types.PlayerState
+import com.spotify.sdk.android.auth.AuthorizationClient
+import com.spotify.sdk.android.auth.AuthorizationRequest
+import com.spotify.sdk.android.auth.AuthorizationResponse
 import org.json.JSONObject
 
 /**
  * Verbindung zur installierten Spotify-App (App Remote SDK).
+ * Ablauf: einmalig Zustimmung über die Spotify-Anmeldung holen, danach App Remote verbinden.
  * Spotify spielt im Hintergrund, die App zeigt keine Songinfos an.
  * Die Weboberfläche ruft diese Methoden über window.AndroidSpotify auf
  * und bekommt Antworten über window.onNative(json).
@@ -21,9 +27,16 @@ class SpotifyBridge(
     private val activity: Activity,
     private val emitJs: (String) -> Unit
 ) {
+    companion object {
+        const val REQ_AUTH = 4711
+        private const val CONNECT_TIMEOUT_MS = 20000L
+    }
+
     private val main = Handler(Looper.getMainLooper())
+    private val prefs = activity.getSharedPreferences("spotify", Context.MODE_PRIVATE)
     private var remote: SpotifyAppRemote? = null
     private var connecting = false
+    private var attempt = 0
     private var clientId = ""
     private var redirectUri = ""
     private var stateSub: Subscription<PlayerState>? = null
@@ -38,7 +51,18 @@ class SpotifyBridge(
         emitJs("window.onNative && window.onNative(" + JSONObject.quote(data.toString()) + ")")
     }
 
+    private fun progress(msg: String) = emit("progress", JSONObject().put("message", msg))
+
+    private fun fail(kind: String, msg: String) {
+        connecting = false
+        attempt++
+        afterConnect = null
+        emit("connectError", JSONObject().put("kind", kind).put("message", msg))
+    }
+
     private fun connectedRemote(): SpotifyAppRemote? = remote?.takeIf { it.isConnected }
+
+    private fun authorizedFor(id: String) = prefs.getString("authFor", "") == id
 
     @JavascriptInterface
     fun isSpotifyInstalled(): Boolean = SpotifyAppRemote.isSpotifyInstalled(activity)
@@ -46,11 +70,16 @@ class SpotifyBridge(
     @JavascriptInterface
     fun isConnected(): Boolean = remote?.isConnected == true
 
+    /** force = true: laufenden Versuch abbrechen und neu beginnen (Knopf „Verbinden“) */
     @JavascriptInterface
-    fun connect(id: String, redirect: String) {
+    fun connect(id: String, redirect: String, force: Boolean) {
         main.post {
             clientId = id.trim()
             redirectUri = redirect.trim()
+            if (force && connecting) {
+                connecting = false
+                attempt++
+            }
             doConnect()
         }
     }
@@ -63,17 +92,62 @@ class SpotifyBridge(
         }
         if (connecting) return
         if (clientId.isEmpty()) {
-            emit("connectError", JSONObject().put("kind", "NoClientId").put("message", "Keine Client ID"))
+            fail("NoClientId", "Keine Client ID")
+            return
+        }
+        if (!SpotifyAppRemote.isSpotifyInstalled(activity)) {
+            fail("CouldNotFindSpotifyApp", "Spotify-App nicht gefunden")
             return
         }
         connecting = true
+        if (authorizedFor(clientId)) startRemote() else authorize()
+    }
+
+    /** Schritt 1: Zustimmung über die Spotify-Anmeldung (öffnet kurz ein Spotify-Fenster) */
+    private fun authorize() {
+        progress("Spotify-Zustimmung wird geöffnet …")
+        try {
+            val req = AuthorizationRequest.Builder(clientId, AuthorizationResponse.Type.TOKEN, redirectUri)
+                .setScopes(arrayOf("app-remote-control"))
+                .setShowDialog(false)
+                .build()
+            AuthorizationClient.openLoginActivity(activity, REQ_AUTH, req)
+        } catch (e: Exception) {
+            fail("AuthError", e.message ?: e.javaClass.simpleName)
+        }
+    }
+
+    /** Wird von MainActivity.onActivityResult aufgerufen */
+    fun onAuthResult(resultCode: Int, data: Intent?) {
+        val resp = AuthorizationClient.getResponse(resultCode, data)
+        when (resp.type) {
+            AuthorizationResponse.Type.TOKEN -> {
+                prefs.edit().putString("authFor", clientId).apply()
+                startRemote()
+            }
+            AuthorizationResponse.Type.ERROR -> fail("AuthError", resp.error ?: "unbekannter Fehler")
+            else -> fail("AuthCancelled", "Anmeldung abgebrochen")
+        }
+    }
+
+    /** Schritt 2: Verbindung zur Spotify-App */
+    private fun startRemote() {
+        connecting = true
+        val my = ++attempt
+        progress("Verbinde mit der Spotify-App …")
         val params = ConnectionParams.Builder(clientId)
             .setRedirectUri(redirectUri)
             .showAuthView(true)
             .build()
+        main.postDelayed({
+            if (connecting && my == attempt) {
+                fail("Timeout", "Spotify antwortet nicht")
+            }
+        }, CONNECT_TIMEOUT_MS)
         SpotifyAppRemote.connect(activity, params, object : Connector.ConnectionListener {
             override fun onConnected(appRemote: SpotifyAppRemote) {
                 connecting = false
+                attempt++
                 remote = appRemote
                 subscribe(appRemote)
                 emit("connected")
@@ -81,13 +155,11 @@ class SpotifyBridge(
             }
 
             override fun onFailure(error: Throwable) {
-                connecting = false
+                if (my != attempt) return
                 remote = null
-                afterConnect = null
-                emit(
-                    "connectError",
-                    JSONObject().put("kind", error.javaClass.simpleName).put("message", error.message ?: "")
-                )
+                val kind = error.javaClass.simpleName
+                if (kind == "UserNotAuthorizedException") prefs.edit().remove("authFor").apply()
+                fail(kind, error.message ?: "")
             }
         })
     }

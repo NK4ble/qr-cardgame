@@ -118,6 +118,12 @@ class MainActivity : Activity() {
         handleBack()
     }
 
+    /* ---------- Rückmeldung der Spotify-Anmeldung ---------- */
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == SpotifyBridge.REQ_AUTH) spotify.onAuthResult(resultCode, data)
+    }
+
     /* ---------- Kamera-Erlaubnis für den Scanner ---------- */
     private fun handlePermission(request: PermissionRequest) {
         val wantsCamera = request.resources.contains(PermissionRequest.RESOURCE_VIDEO_CAPTURE)
