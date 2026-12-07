@@ -3,8 +3,10 @@ package de.qrkarten.spiel
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
+import android.media.MediaRouter
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -113,30 +115,57 @@ class SpotifyBridge(
         }
     }
 
-    /** Aktuelle Tonausgabe, z. B. "bt:JBL Flip 5" oder "speaker:Handy-Lautsprecher" */
+    /** Aktuelle Tonausgabe für Musik, z. B. "bt:JBL Flip 5", "wired:Kopfhörer" oder "speaker:Handy-Lautsprecher" */
     @JavascriptInterface
     fun audioOutput(): String {
         return try {
             val am = activity.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-            val outs = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-            val btTypes = setOf(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, 26, 27) // 26/27 = BLE-Kopfhörer/-Lautsprecher
-            val bt = outs.firstOrNull { it.type in btTypes }
-            if (bt != null) {
-                val name = bt.productName?.toString()?.trim().orEmpty()
-                return "bt:" + name.ifEmpty { "Bluetooth" }
+            // ab Android 13: das Gerät, auf das Musik gerade wirklich geleitet wird
+            if (Build.VERSION.SDK_INT >= 33) {
+                val attrs = AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build()
+                val dev = am.getAudioDevicesForAttributes(attrs).firstOrNull()
+                if (dev != null) return describe(dev.type, dev.productName?.toString())
             }
-            val wiredTypes = setOf(
-                AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
-                AudioDeviceInfo.TYPE_WIRED_HEADSET,
-                AudioDeviceInfo.TYPE_USB_HEADSET
-            )
-            if (outs.any { it.type in wiredTypes }) "wired:Kopfhörer" else "speaker:Handy-Lautsprecher"
+            // ältere Versionen: ausgewählte Audio-Route
+            @Suppress("DEPRECATION")
+            val mr = activity.getSystemService(Context.MEDIA_ROUTER_SERVICE) as MediaRouter
+            val route = mr.getSelectedRoute(MediaRouter.ROUTE_TYPE_LIVE_AUDIO)
+            val name = route.getName(activity)?.toString()?.trim().orEmpty()
+            when (route.deviceType) {
+                MediaRouter.RouteInfo.DEVICE_TYPE_BLUETOOTH -> "bt:" + name.ifEmpty { "Bluetooth" }
+                MediaRouter.RouteInfo.DEVICE_TYPE_SPEAKER -> "speaker:Handy-Lautsprecher"
+                else -> {
+                    val outs = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+                    if (outs.any { it.type in WIRED }) "wired:Kopfhörer (Kabel)" else "speaker:" + name.ifEmpty { "Handy-Lautsprecher" }
+                }
+            }
         } catch (e: Exception) {
             ""
         }
     }
 
-    /** force = true: laufenden Versuch abbrechen und neu beginnen (Knopf „Verbinden“) */
+    private val BT = setOf(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLUETOOTH_SCO, 26, 27, 30) // 26/27/30 = BLE-Audio
+    private val WIRED = setOf(
+        AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+        AudioDeviceInfo.TYPE_WIRED_HEADSET,
+        AudioDeviceInfo.TYPE_USB_HEADSET,
+        AudioDeviceInfo.TYPE_USB_DEVICE
+    )
+
+    private fun describe(type: Int, product: String?): String {
+        val name = product?.trim().orEmpty()
+        return when (type) {
+            in BT -> "bt:" + name.ifEmpty { "Bluetooth" }
+            in WIRED -> "wired:Kopfhörer (Kabel)"
+            AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> "speaker:Handy-Lautsprecher"
+            AudioDeviceInfo.TYPE_HDMI -> "speaker:HDMI"
+            else -> "speaker:" + name.ifEmpty { "Andere Ausgabe" }
+        }
+    }
+
     @JavascriptInterface
     fun connect(id: String, redirect: String, force: Boolean) {
         main.post {

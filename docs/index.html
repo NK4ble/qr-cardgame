@@ -37,8 +37,11 @@
   .view { flex: 1; display: flex; flex-direction: column; min-height: 0; padding: 0 14px 16px; }
 
   /* Scanner */
-  .cam { position: relative; flex: 1; min-height: 0; border-radius: 18px; overflow: hidden; background: #000; }
-  .cam video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .cam { position: relative; flex: 1; min-height: 0; border-radius: 18px; overflow: hidden; background: var(--surface); }
+  .cam video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .25s; }
+  .cam video.live { opacity: 1; }
+  .camlogo { position: absolute; left: 50%; top: 50%; width: 96px; height: 96px; margin: -48px 0 0 -48px; border-radius: 22px; animation: pulse 1.6s ease-in-out infinite; }
+  @keyframes pulse { 0%,100% { transform: scale(1); opacity: .9; } 50% { transform: scale(1.06); opacity: 1; } }
   .frame { position: absolute; left: 50%; top: 50%; width: min(68vw, 68%, 300px); aspect-ratio: 1; transform: translate(-50%, -50%);
     border-radius: 22px; box-shadow: 0 0 0 9999px rgba(0,0,0,.35); }
   .frame::before, .frame::after { content: ""; position: absolute; inset: 0; border-radius: 22px; border: 3px solid var(--accent);
@@ -124,7 +127,7 @@
   .intro p { color: var(--ink); }
   .toast { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom, 0) + 22px); transform: translateX(-50%); z-index: 20; background: var(--surface2); border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; font-size: 14px; max-width: calc(100vw - 32px); box-shadow: 0 6px 24px rgba(0,0,0,.4); }
   .ver { text-align: center; color: var(--muted); font-size: 12px; margin-top: 18px; }
-  @media (prefers-reduced-motion: reduce) { .playing .eq i, .spin { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { .playing .eq i, .spin, .camlogo { animation: none; } }
 </style>
 </head>
 <body>
@@ -140,7 +143,8 @@
   <div class="banner" id="updBanner" hidden><span id="updTxt">Neue Version verfügbar.</span><a class="btn small primary" id="updLink" href="https://github.com/NK4ble/qr-cardgame/releases/latest/download/QR-Kartenspiel.apk">Herunterladen</a><button class="x" id="updX" type="button" aria-label="Ausblenden">×</button></div>
   <section class="view" id="vScan" aria-label="Scanner">
     <div class="cam" id="camBox">
-      <video id="cam" playsinline muted autoplay></video>
+      <img class="camlogo" src="icon.svg" alt="" width="96" height="96">
+      <video id="cam" playsinline muted autoplay poster="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"></video>
       <div class="frame"></div>
       <div class="camcover" id="camCover" hidden>
         <div><p id="camCoverTxt">Die Kamera ist aus.</p><button class="btn primary" id="camStart" type="button">Kamera starten</button></div>
@@ -220,10 +224,8 @@
     <details class="adv">
       <summary>Erweitert</summary>
       <label class="f" for="clientId" style="margin-top:12px">Client ID</label>
-      <input type="text" class="mono" id="clientId" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="leer lassen für die eingebaute">
-      <label class="f">Redirect URI fürs Spotify-Dashboard</label>
-      <code id="redirUri"></code>
-      <div class="row"><button class="btn small" id="copyRedir" type="button">Kopieren</button></div>
+      <input type="text" class="mono" id="clientId" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="eingebaute ID" style="font-size:12px">
+      <p style="margin-top:6px">Nur ändern, wenn du eine eigene Spotify-App im Dashboard angelegt hast. Leer lassen nimmt die eingebaute.</p>
     </details>
   </div>
 
@@ -271,7 +273,7 @@
 <script>
 (function () {
   'use strict';
-  var VERSION = '1.4';
+  var VERSION = '1.5';
   var KEY = 'qrkartenspiel.v1', TKEY = 'qrkartenspiel.token', PKEY = 'qrkartenspiel.pkce';
   var NATIVE_REDIRECT = 'qrkartenspiel://callback';
   var SCOPES = 'user-modify-playback-state user-read-playback-state';
@@ -496,7 +498,7 @@
       this.running = true;
       this.loop();
     },
-    kill: function () { if (this.stream) { this.stream.getTracks().forEach(function (t) { t.stop(); }); this.stream = null; } video.srcObject = null; },
+    kill: function () { if (this.stream) { this.stream.getTracks().forEach(function (t) { t.stop(); }); this.stream = null; } video.srcObject = null; video.classList.remove('live'); },
     stop: function () { this.running = false; this.kill(); },
     loop: function () {
       var self = this;
@@ -525,6 +527,8 @@
       } catch (e) { return null; }
     }
   };
+  video.addEventListener('playing', function () { video.classList.add('live'); });
+  video.addEventListener('emptied', function () { video.classList.remove('live'); });
   $('#camStart').addEventListener('click', function () { Scan.cover(''); Scan.start(); });
 
   var lastBad = '';
@@ -766,10 +770,6 @@
   $('#outBt').addEventListener('click', function () { try { window.AndroidSpotify.openBluetoothSettings(); } catch (e) {} });
   $('#optRandom').addEventListener('change', function (e) { set.random = e.target.checked; saveSet(); });
   $('#optStop').addEventListener('change', function (e) { set.stop = parseInt(e.target.value, 10) || 0; saveSet(); });
-  $('#copyRedir').addEventListener('click', function () {
-    var t = $('#redirUri').textContent;
-    (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(function () { toast('Kopiert.'); }, function () { toast('Kopieren ging nicht, bitte von Hand markieren.'); });
-  });
   $('#spConnect').addEventListener('click', connect);
   $('#spPill').addEventListener('click', function () { if (connected()) openSheet(); else connect(); });
   $('#spLogout').addEventListener('click', function () { Web.logout(); renderStatus(); });
@@ -812,7 +812,6 @@
     $('#spConnect').textContent = on ? (native ? 'Neu verbinden' : 'Neu anmelden') : 'Mit Spotify verbinden';
     $('#spLogout').hidden = native || !on;
     $('#devBox').hidden = native || !on;
-    $('#redirUri').textContent = native ? NATIVE_REDIRECT : redirectUri();
   }
 
   /* ---------- Zurück-Taste (Android-App) ---------- */

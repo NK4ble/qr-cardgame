@@ -6,6 +6,7 @@ import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
@@ -158,6 +159,9 @@ class MainActivity : Activity() {
         private var customCallback: CustomViewCallback? = null
 
         fun isFullscreen(): Boolean = customView != null
+
+        // kein graues Standardbild mit Play-Knopf, solange Kamera oder Video laden
+        override fun getDefaultVideoPoster(): Bitmap? = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
 
         override fun onPermissionRequest(request: PermissionRequest) {
             runOnUiThread { handlePermission(request) }
