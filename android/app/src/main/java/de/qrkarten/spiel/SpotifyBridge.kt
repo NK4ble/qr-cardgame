@@ -7,6 +7,7 @@ import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.media.MediaRouter
+import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -102,6 +103,18 @@ class SpotifyBridge(
         } catch (e: Exception) {
             openBluetoothSettings()
             false
+        }
+    }
+
+    /** Öffnet die Spotify-Anmeldung im Browser (nur Spotify-Adressen) */
+    @JavascriptInterface
+    fun openUrl(url: String) {
+        if (!url.startsWith("https://accounts.spotify.com/")) return
+        main.post {
+            try {
+                activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+            } catch (e: Exception) {
+            }
         }
     }
 

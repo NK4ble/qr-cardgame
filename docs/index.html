@@ -220,6 +220,11 @@
       </div>
       <p>Spotify muss auf dem Handy einmal geöffnet worden sein, damit es hier erscheint. Ist es nach längerer Pause verschwunden, öffne die Spotify-App kurz und komm zurück.</p>
     </div>
+    <div id="webCtl" hidden>
+      <div class="stat off" id="wcStat" style="margin-top:16px"><span class="dot"></span><span id="wcTxt">Zufallsstart über Spotify Connect: nicht eingerichtet</span></div>
+      <p>Damit der Song auch auf Spotify-Connect-Geräten wie einer Soundbar direkt an der zufälligen Stelle startet, einmalig freischalten. Dafür öffnet sich einmal der Browser mit der Spotify-Anmeldung, danach geht es von allein.</p>
+      <div class="row"><button class="btn small" id="wcBtn" type="button">Freischalten</button></div>
+    </div>
     <p id="spHint"></p>
     <details class="adv">
       <summary>Erweitert</summary>
@@ -273,7 +278,7 @@
 <script>
 (function () {
   'use strict';
-  var VERSION = '1.6';
+  var VERSION = '1.7';
   var KEY = 'qrkartenspiel.v1', TKEY = 'qrkartenspiel.token', PKEY = 'qrkartenspiel.pkce';
   var NATIVE_REDIRECT = 'qrkartenspiel://callback';
   var SCOPES = 'user-modify-playback-state user-read-playback-state';
@@ -318,6 +323,8 @@
   function b64url(buf) { var s = '', b = new Uint8Array(buf); for (var i = 0; i < b.length; i++) s += String.fromCharCode(b[i]); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
   function rnd(n) { var a = new Uint8Array(n); crypto.getRandomValues(a); return b64url(a).slice(0, n); }
   function redirectUri() { return location.origin + location.pathname.replace(/index\.html$/, ''); }
+  var NATIVE_WEB_REDIRECT = 'rille://auth';
+  function authRedirect() { return native ? NATIVE_WEB_REDIRECT : redirectUri(); }
   function spErr(code, msg, extra) { var e = new Error(msg || code); e.code = code; if (extra) Object.assign(e, extra); return e; }
 
   var Web = {
@@ -335,8 +342,9 @@
       var verifier = rnd(64), state = rnd(16);
       var ch = b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
       try { localStorage.setItem(PKEY, JSON.stringify({ v: verifier, s: state })); } catch (e) {}
-      var q = new URLSearchParams({ response_type: 'code', client_id: set.clientId, scope: SCOPES, redirect_uri: redirectUri(), code_challenge_method: 'S256', code_challenge: ch, state: state });
-      location.href = 'https://accounts.spotify.com/authorize?' + q.toString();
+      var q = new URLSearchParams({ response_type: 'code', client_id: set.clientId, scope: SCOPES, redirect_uri: authRedirect(), code_challenge_method: 'S256', code_challenge: ch, state: state });
+      var url = 'https://accounts.spotify.com/authorize?' + q.toString();
+      if (native) window.AndroidSpotify.openUrl(url); else location.href = url;
     },
     tokenReq: async function (body) {
       var r = await fetch('https://accounts.spotify.com/api/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(body).toString() });
@@ -347,12 +355,15 @@
     handleRedirect: async function () {
       var p = new URLSearchParams(location.search);
       if (!p.has('code') && !p.has('error')) return null;
-      var pk = {}; try { pk = JSON.parse(localStorage.getItem(PKEY) || '{}'); localStorage.removeItem(PKEY); } catch (e) {}
       history.replaceState(null, '', redirectUri());
+      return this.finishAuth(p);
+    },
+    finishAuth: async function (p) {
+      var pk = {}; try { pk = JSON.parse(localStorage.getItem(PKEY) || '{}'); localStorage.removeItem(PKEY); } catch (e) {}
       if (p.get('error')) return p.get('error') === 'access_denied' ? 'Anmeldung abgebrochen.' : 'Spotify meldet: ' + p.get('error');
       if (!pk.v || pk.s !== p.get('state')) return 'Die Anmeldung ist abgelaufen. Bitte noch einmal verbinden.';
       try {
-        var j = await this.tokenReq({ grant_type: 'authorization_code', code: p.get('code'), redirect_uri: redirectUri(), client_id: set.clientId, code_verifier: pk.v });
+        var j = await this.tokenReq({ grant_type: 'authorization_code', code: p.get('code'), redirect_uri: authRedirect(), client_id: set.clientId, code_verifier: pk.v });
         this.saveTok(j); return '';
       } catch (e) { return 'Anmeldung fehlgeschlagen: ' + e.message; }
     },
@@ -419,11 +430,21 @@
       await this.connect();
       var self = this;
       if (self.waitP) self.waitP.rej(spErr('superseded'));
+      /* Zufallsstart über die Web API: Song startet direkt an der Stelle, auch über Spotify Connect.
+         Klappt das nicht, übernimmt die App-Steuerung (kurz stumm, dann Sprung). */
+      if (frac > 0 && /^spotify:track:/.test(uri) && Web.loggedIn()) {
+        try { return await Web.play(uri, frac, lead); } catch (e) { /* weiter mit App-Steuerung */ }
+      }
       return new Promise(function (res, rej) { self.waitP = { res: res, rej: rej }; window.AndroidSpotify.play(uri, frac, lead); });
     },
     pause: function () { try { window.AndroidSpotify.pause(); } catch (e) {} return Promise.resolve(); },
     resume: async function () { await this.connect(); window.AndroidSpotify.resume(); },
     replay: async function (uri, pos) { await this.connect(); window.AndroidSpotify.seek(pos); window.AndroidSpotify.resume(); }
+  };
+  window.onAuthRedirect = function (q) {
+    Web.finishAuth(new URLSearchParams(q)).then(function (r) {
+      toast(r || 'Wiedergabe-Steuerung ist freigeschaltet.', 4500); renderStatus();
+    });
   };
   window.onNative = function (s) {
     var m; try { m = JSON.parse(s); } catch (e) { return; }
@@ -771,6 +792,7 @@
   $('#optRandom').addEventListener('change', function (e) { set.random = e.target.checked; saveSet(); });
   $('#optStop').addEventListener('change', function (e) { set.stop = parseInt(e.target.value, 10) || 0; saveSet(); });
   $('#spConnect').addEventListener('click', connect);
+  $('#wcBtn').addEventListener('click', function () { Web.login().catch(function (e) { toast(errText(e), 5000); }); });
   $('#spPill').addEventListener('click', function () { if (connected()) openSheet(); else connect(); });
   $('#spLogout').addEventListener('click', function () { Web.logout(); renderStatus(); });
   $('#devSel').addEventListener('change', function (e) { set.deviceId = e.target.value; saveSet(); });
@@ -812,6 +834,11 @@
     $('#spConnect').textContent = on ? (native ? 'Neu verbinden' : 'Neu anmelden') : 'Mit Spotify verbinden';
     $('#spLogout').hidden = native || !on;
     $('#devBox').hidden = native || !on;
+    var wc = Web.loggedIn();
+    $('#webCtl').hidden = !native;
+    $('#wcStat').className = 'stat ' + (wc ? 'on' : 'off');
+    $('#wcTxt').textContent = 'Zufallsstart über Spotify Connect: ' + (wc ? 'aktiv' : 'nicht eingerichtet');
+    $('#wcBtn').textContent = wc ? 'Neu freischalten' : 'Freischalten';
   }
 
   /* ---------- Zurück-Taste (Android-App) ---------- */
@@ -844,8 +871,8 @@
   }
   async function init() {
     $('#ver').textContent = 'Version ' + VERSION + (native ? ', Android-App' : ', Web');
+    Web.loadTok();
     if (!native) {
-      Web.loadTok();
       var r = await Web.handleRedirect();
       if (r !== null) {
         if (r) toast(r, 4500); else toast('Mit Spotify verbunden.');

@@ -24,6 +24,7 @@ import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import android.window.OnBackInvokedDispatcher
 import androidx.webkit.WebViewAssetLoader
+import org.json.JSONObject
 
 class MainActivity : Activity() {
 
@@ -39,6 +40,8 @@ class MainActivity : Activity() {
     private lateinit var spotify: SpotifyBridge
     private lateinit var chrome: Chrome
     private var pendingPermission: PermissionRequest? = null
+    private var pageReady = false
+    private var pendingAuth: String? = null
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -80,6 +83,12 @@ class MainActivity : Activity() {
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
                 loader.shouldInterceptRequest(request.url)
 
+            override fun onPageFinished(view: WebView, url: String) {
+                pageReady = true
+                pendingAuth?.let { deliverAuth(it) }
+                pendingAuth = null
+            }
+
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 if (!request.isForMainFrame) return false
                 if (request.url.host == HOST) return false
@@ -95,6 +104,25 @@ class MainActivity : Activity() {
         }
 
         web.loadUrl(START_URL)
+        handleAuthIntent(intent)
+    }
+
+    /* ---------- Rückkehr aus dem Browser (rille://auth?code=…) ---------- */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleAuthIntent(intent)
+    }
+
+    private fun handleAuthIntent(i: Intent?) {
+        val u = i?.data ?: return
+        if (u.scheme != "rille" || u.host != "auth") return
+        val q = u.encodedQuery ?: ""
+        if (pageReady) deliverAuth(q) else pendingAuth = q
+    }
+
+    private fun deliverAuth(q: String) {
+        web.evaluateJavascript("window.onAuthRedirect && window.onAuthRedirect(" + JSONObject.quote(q) + ")", null)
     }
 
     private fun openExternal(uri: Uri) {
