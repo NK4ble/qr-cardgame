@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 108 x 108 dp, sichtbarer Bereich ca. 30..78 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- drei QR-Ecken -->
+    <path android:fillColor="#FFFFFF" android:pathData="M32,32h16v16h-16z M35,35v10h10v-10z" android:fillType="evenOdd" />
+    <path android:fillColor="#FFFFFF" android:pathData="M38,38h4v4h-4z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M60,32h16v16h-16z M63,35v10h10v-10z" android:fillType="evenOdd" />
+    <path android:fillColor="#FFFFFF" android:pathData="M66,38h4v4h-4z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M32,60h16v16h-16z M35,63v10h10v-10z" android:fillType="evenOdd" />
+    <path android:fillColor="#FFFFFF" android:pathData="M38,66h4v4h-4z" />
+    <!-- Play-Dreieck unten rechts -->
+    <path android:fillColor="#5FD0B8" android:pathData="M60,58 L78,68 L60,78 Z" />
+</vector>
