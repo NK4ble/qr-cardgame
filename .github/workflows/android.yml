@@ -1,0 +1,63 @@
+name: Android-App bauen
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "android/**"
+      - "docs/**"
+      - ".github/workflows/android.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Spotify App Remote SDK laden
+        run: |
+          mkdir -p android/app/libs
+          curl -fsSL -o android/app/libs/spotify-app-remote-release-0.8.0.aar \
+            https://github.com/spotify/android-sdk/releases/download/v0.8.0-appremote_v2.1.0-auth/spotify-app-remote-release-0.8.0.aar
+
+      - name: Signaturschlüssel aus dem Secret holen
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::error::Das Secret KEYSTORE_BASE64 fehlt. Siehe Anleitung, Schritt 3."
+            exit 1
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > android/app/release.keystore
+
+      - name: App bauen
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleRelease bundleRelease
+          mv app/build/outputs/apk/release/app-release.apk "QR-Kartenspiel.apk"
+          mv app/build/outputs/bundle/release/app-release.aab "QR-Kartenspiel-PlayStore.aab"
+
+      - name: Als Release veröffentlichen (Download direkt aufs Handy)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: app-${{ github.run_number }}
+          name: QR-Kartenspiel 1.0.${{ github.run_number }}
+          body: |
+            APK zum direkten Installieren auf dem Handy: QR-Kartenspiel.apk
+            Für den Play Store: QR-Kartenspiel-PlayStore.aab
+          make_latest: true
+          files: |
+            android/QR-Kartenspiel.apk
+            android/QR-Kartenspiel-PlayStore.aab
