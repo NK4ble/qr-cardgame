@@ -8,6 +8,7 @@ import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.webkit.JavascriptInterface
 import com.spotify.android.appremote.api.ConnectionParams
 import com.spotify.android.appremote.api.Connector
@@ -80,6 +81,35 @@ class SpotifyBridge(
         return if (Build.VERSION.SDK_INT >= 28) pi.longVersionCode.toInt() else {
             @Suppress("DEPRECATION")
             pi.versionCode
+        }
+    }
+
+    /** Öffnet die Android-Auswahl der Tonausgabe für Spotify (ab Android 11), sonst die Bluetooth-Einstellungen */
+    @JavascriptInterface
+    fun openOutputPicker(): Boolean {
+        if (Build.VERSION.SDK_INT < 30) {
+            openBluetoothSettings()
+            return false
+        }
+        return try {
+            val i = Intent("com.android.systemui.action.LAUNCH_MEDIA_OUTPUT_DIALOG")
+                .setPackage("com.android.systemui")
+                .putExtra("package_name", "com.spotify.music")
+            activity.sendBroadcast(i)
+            true
+        } catch (e: Exception) {
+            openBluetoothSettings()
+            false
+        }
+    }
+
+    @JavascriptInterface
+    fun openBluetoothSettings() {
+        main.post {
+            try {
+                activity.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+            } catch (e: Exception) {
+            }
         }
     }
 

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Rille: Schallplatte mit Play-Knopf, Frequenzbalken ringsum. Vorlage 170x170, auf die sichere Zone (66 dp) skaliert -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <group android:scaleX="0.52" android:scaleY="0.52" android:translateX="9.8" android:translateY="9.8">
+        <path android:strokeColor="#FFFFFF" android:strokeWidth="3.4" android:strokeLineCap="round" android:pathData="M85.0,39.0 L85.0,33.0 M91.5,39.5 L93.7,24.4 M98.0,40.9 L103.0,23.9 M104.1,43.2 L108.9,32.7 M109.9,46.3 L115.2,38.0 M115.1,50.2 L125.0,38.8 M119.8,54.9 L129.8,46.2 M123.7,60.1 L130.1,56.0 M126.8,65.9 L135.7,61.9 M129.1,72.0 L140.3,68.8 M130.5,78.5 L140.5,77.0 M131.0,85.0 L138.5,85.0 M130.5,91.5 L141.3,93.1 M129.1,98.0 L141.2,101.5 M126.8,104.1 L135.0,107.8 M123.7,109.9 L132.8,115.7 M119.8,115.1 L131.6,125.3 M115.1,119.8 L123.6,129.5 M109.9,123.7 L116.3,133.7 M104.1,126.8 L110.3,140.4 M98.0,129.1 L102.3,143.8 M91.5,130.5 L93.0,140.5 M85.0,131.0 L85.0,143.0 M78.5,130.5 L76.7,142.7 M72.0,129.1 L68.9,139.9 M65.9,126.8 L61.5,136.3 M60.1,123.7 L55.7,130.6 M54.9,119.8 L48.4,127.2 M50.2,115.1 L42.6,121.8 M46.3,109.9 L37.3,115.6 M43.2,104.1 L34.4,108.1 M40.9,98.0 L30.4,101.0 M39.5,91.5 L26.9,93.4 M39.0,85.0 L24.4,85.0 M39.5,78.5 L26.8,76.6 M40.9,72.0 L30.9,69.1 M43.2,65.9 L28.4,59.2 M46.3,60.1 L34.3,52.4 M50.2,54.9 L42.3,48.0 M54.9,50.2 L46.4,40.5 M60.1,46.3 L52.8,34.9 M65.9,43.2 L62.3,35.3 M72.0,40.9 L69.5,32.1 M78.5,39.5 L76.8,28.1" />
+        <path android:fillColor="#FFFFFF" android:fillType="evenOdd" android:pathData="M44,85 a41,41 0 1,0 82,0 a41,41 0 1,0 -82,0 Z M64,85 a21,21 0 1,0 42,0 a21,21 0 1,0 -42,0 Z" />
+        <path android:fillColor="#FFFFFF" android:strokeColor="#FFFFFF" android:strokeWidth="3" android:strokeLineJoin="round" android:pathData="M80,75 L96,85 L80,95 Z" />
+    </group>
+</vector>
