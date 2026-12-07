@@ -282,7 +282,18 @@ class SpotifyBridge(
         if (p.frac > 0.0) {
             val maxStart = (track.duration - p.leadMs - 3000L).coerceAtLeast(0L)
             pos = (maxStart * p.frac).toLong()
-            if (pos > 1000L) connectedRemote()?.playerApi?.seekTo(pos) else pos = 0L
+            val r = connectedRemote()
+            if (pos > 1000L && r != null) {
+                // erst nach dem Sprung wieder laut, damit der Songanfang nicht zu hören ist
+                r.playerApi.seekTo(pos)
+                    .setResultCallback { main.postDelayed({ unmuteMusic() }, 350) }
+                    .setErrorCallback { _ -> unmuteMusic() }
+            } else {
+                pos = 0L
+                unmuteMusic()
+            }
+        } else {
+            unmuteMusic()
         }
         emit("started", JSONObject().put("start", pos))
     }
@@ -302,6 +313,7 @@ class SpotifyBridge(
         val token = ++playToken
         val isTrack = uri.startsWith("spotify:track:")
         pending = if (isTrack) Pending(uri, frac.coerceIn(0.0, 1.0), leadMs, token) else null
+        if (isTrack && frac > 0.0) muteMusic()
         r.playerApi.play(uri)
             .setResultCallback {
                 if (!isTrack && token == playToken) emit("started", JSONObject().put("start", 0))
@@ -309,6 +321,7 @@ class SpotifyBridge(
             .setErrorCallback { e ->
                 if (token == playToken) {
                     pending = null
+                    unmuteMusic()
                     emit("playError", JSONObject().put("message", e.message ?: e.javaClass.simpleName))
                 }
             }
@@ -317,6 +330,7 @@ class SpotifyBridge(
             val p = pending
             if (p != null && p.token == token) {
                 pending = null
+                unmuteMusic()
                 emit("started", JSONObject().put("start", 0))
             }
         }, 6000)
@@ -343,7 +357,38 @@ class SpotifyBridge(
         main.post { connectedRemote()?.playerApi?.seekTo(ms.toLong()) }
     }
 
+    /* ---------- Ton kurz stumm, solange Spotify an die zufällige Stelle springt ---------- */
+    private var mutedByUs = false
+    private var muteToken = 0
+
+    private fun audio(): AudioManager = activity.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+
+    private fun muteMusic() {
+        try {
+            val am = audio()
+            if (!mutedByUs && !am.isStreamMute(AudioManager.STREAM_MUSIC)) {
+                am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_MUTE, 0)
+                mutedByUs = true
+                val t = ++muteToken
+                // Sicherheitsnetz: spätestens nach 8 s wieder laut
+                main.postDelayed({ if (t == muteToken) unmuteMusic() }, 8000)
+            }
+        } catch (e: Exception) {
+            mutedByUs = false
+        }
+    }
+
+    private fun unmuteMusic() {
+        if (!mutedByUs) return
+        mutedByUs = false
+        try {
+            audio().adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0)
+        } catch (e: Exception) {
+        }
+    }
+
     fun disconnect() {
+        unmuteMusic()
         stateSub?.cancel()
         stateSub = null
         remote?.let { SpotifyAppRemote.disconnect(it) }
