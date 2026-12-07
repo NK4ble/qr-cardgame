@@ -3,6 +3,9 @@ package de.qrkarten.spiel
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.webkit.JavascriptInterface
@@ -69,6 +72,39 @@ class SpotifyBridge(
 
     @JavascriptInterface
     fun isConnected(): Boolean = remote?.isConnected == true
+
+    /** Versionsnummer der App (für den Update-Hinweis) */
+    @JavascriptInterface
+    fun appVersion(): Int {
+        val pi = activity.packageManager.getPackageInfo(activity.packageName, 0)
+        return if (Build.VERSION.SDK_INT >= 28) pi.longVersionCode.toInt() else {
+            @Suppress("DEPRECATION")
+            pi.versionCode
+        }
+    }
+
+    /** Aktuelle Tonausgabe, z. B. "bt:JBL Flip 5" oder "speaker:Handy-Lautsprecher" */
+    @JavascriptInterface
+    fun audioOutput(): String {
+        return try {
+            val am = activity.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val outs = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+            val btTypes = setOf(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, 26, 27) // 26/27 = BLE-Kopfhörer/-Lautsprecher
+            val bt = outs.firstOrNull { it.type in btTypes }
+            if (bt != null) {
+                val name = bt.productName?.toString()?.trim().orEmpty()
+                return "bt:" + name.ifEmpty { "Bluetooth" }
+            }
+            val wiredTypes = setOf(
+                AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+                AudioDeviceInfo.TYPE_WIRED_HEADSET,
+                AudioDeviceInfo.TYPE_USB_HEADSET
+            )
+            if (outs.any { it.type in wiredTypes }) "wired:Kopfhörer" else "speaker:Handy-Lautsprecher"
+        } catch (e: Exception) {
+            ""
+        }
+    }
 
     /** force = true: laufenden Versuch abbrechen und neu beginnen (Knopf „Verbinden“) */
     @JavascriptInterface

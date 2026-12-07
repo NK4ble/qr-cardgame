@@ -83,8 +83,14 @@
   .next { margin-top: 18px; }
 
   /* Video */
-  .vwrap { flex: 1; display: grid; place-items: center; min-height: 0; }
-  .vbox { width: 100%; aspect-ratio: 16/9; max-height: 100%; border-radius: 14px; overflow: hidden; background: #000; }
+  .vwrap { flex: 1; display: grid; place-items: center; min-height: 0; overflow: hidden; }
+  .vbox { width: 100%; aspect-ratio: 16/9; border-radius: 14px; overflow: hidden; background: #000; }
+  .vrow { display: flex; justify-content: center; margin-top: 10px; }
+  .out { display: inline-flex; align-items: center; gap: 7px; font-size: 14px; color: var(--muted); min-height: 1.4em; margin: 0; }
+  .out svg { width: 16px; height: 16px; flex: none; }
+  .banner { margin: 0 14px 10px; padding: 10px 12px; border-radius: 12px; background: var(--accent-soft); display: flex; align-items: center; gap: 10px; font-size: 14px; }
+  .banner span { flex: 1; }
+  .banner .x { border: 0; background: transparent; color: var(--muted); font-size: 20px; line-height: 1; padding: 4px 6px; }
   .vbox iframe { width: 100%; height: 100%; border: 0; display: block; }
 
   /* Einstellungen */
@@ -107,6 +113,8 @@
   .stat { font-size: 14px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
   .stat .dot { flex: none; }
   .stat.on .dot { background: var(--ok); } .stat.off .dot { background: var(--warn); }
+  details.adv { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 10px; }
+  details.adv summary { cursor: pointer; font-weight: 600; font-size: 14px; color: var(--muted); }
   .intro { background: var(--accent-soft); border-color: transparent; }
   .intro p { color: var(--ink); }
   .toast { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom, 0) + 22px); transform: translateX(-50%); z-index: 20; background: var(--surface2); border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; font-size: 14px; max-width: calc(100vw - 32px); box-shadow: 0 6px 24px rgba(0,0,0,.4); }
@@ -124,6 +132,7 @@
 </header>
 
 <main>
+  <div class="banner" id="updBanner" hidden><span id="updTxt">Neue Version verfügbar.</span><a class="btn small primary" id="updLink" href="https://github.com/NK4ble/qr-cardgame/releases/latest/download/QR-Kartenspiel.apk">Herunterladen</a><button class="x" id="updX" type="button" aria-label="Ausblenden">×</button></div>
   <section class="view" id="vScan" aria-label="Scanner">
     <div class="cam" id="camBox">
       <video id="cam" playsinline muted autoplay></video>
@@ -146,6 +155,7 @@
         </div>
       </div>
       <p class="msg" id="playMsg" role="status" aria-live="polite"></p>
+      <p class="out" id="outTxt"></p>
       <a class="btn" id="wakeBtn" href="spotify:" hidden>Spotify-App öffnen</a>
     </div>
     <div class="ctrls">
@@ -157,7 +167,8 @@
   </section>
 
   <section class="view" id="vVideo" hidden aria-label="Video">
-    <div class="vwrap"><div class="vbox" id="vbox"></div></div>
+    <div class="vwrap" id="vwrap"><div class="vbox" id="vbox"></div></div>
+    <div class="vrow"><button class="btn small" id="vOrient" type="button">Hochformat</button></div>
     <p class="msg" id="videoMsg"></p>
     <button class="btn primary wide next" id="vNext" type="button">Nächste Karte</button>
   </section>
@@ -184,11 +195,6 @@
   <div class="card">
     <h3>Spotify</h3>
     <div class="stat off" id="spStat"><span class="dot"></span><span id="spStatTxt">Nicht verbunden</span></div>
-    <label class="f" for="clientId" style="margin-top:14px">Client ID</label>
-    <input type="text" class="mono" id="clientId" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="32 Zeichen aus dem Spotify-Dashboard">
-    <label class="f">Redirect URI fürs Spotify-Dashboard</label>
-    <code id="redirUri"></code>
-    <div class="row"><button class="btn small" id="copyRedir" type="button">Kopieren</button></div>
     <div class="row">
       <button class="btn primary" id="spConnect" type="button">Mit Spotify verbinden</button>
       <button class="btn" id="spLogout" type="button" hidden>Abmelden</button>
@@ -202,6 +208,14 @@
       <p>Spotify muss auf dem Handy einmal geöffnet worden sein, damit es hier erscheint. Ist es nach längerer Pause verschwunden, öffne die Spotify-App kurz und komm zurück.</p>
     </div>
     <p id="spHint"></p>
+    <details class="adv">
+      <summary>Erweitert</summary>
+      <label class="f" for="clientId" style="margin-top:12px">Client ID</label>
+      <input type="text" class="mono" id="clientId" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="leer lassen für die eingebaute">
+      <label class="f">Redirect URI fürs Spotify-Dashboard</label>
+      <code id="redirUri"></code>
+      <div class="row"><button class="btn small" id="copyRedir" type="button">Kopieren</button></div>
+    </details>
   </div>
 
   <div class="card">
@@ -238,7 +252,7 @@
 <script>
 (function () {
   'use strict';
-  var VERSION = '1.1';
+  var VERSION = '1.3';
   var KEY = 'qrkartenspiel.v1', TKEY = 'qrkartenspiel.token', PKEY = 'qrkartenspiel.pkce';
   var NATIVE_REDIRECT = 'qrkartenspiel://callback';
   var SCOPES = 'user-modify-playback-state user-read-playback-state';
@@ -246,8 +260,10 @@
   var native = !!(window.AndroidSpotify && typeof window.AndroidSpotify.play === 'function');
 
   /* ---------- Einstellungen ---------- */
+  var DEFAULT_CLIENT_ID = '1d7c52ffe2e0471c87c40dd0ecf98a21';
   var set = { clientId: '', random: true, stop: 30, deviceId: '' };
   try { var raw = JSON.parse(localStorage.getItem(KEY) || '{}'); Object.keys(set).forEach(function (k) { if (typeof raw[k] === typeof set[k]) set[k] = raw[k]; }); } catch (e) {}
+  if (!set.clientId) set.clientId = DEFAULT_CLIENT_ID;
   function saveSet() { try { localStorage.setItem(KEY, JSON.stringify(set)); } catch (e) {} }
 
   var toastT;
@@ -268,11 +284,11 @@
       if (h === 'youtu.be') id = u.pathname.slice(1).split('/')[0];
       else if (/(^|\.)youtube(-nocookie)?\.com$/.test(h)) {
         id = u.searchParams.get('v');
-        if (!id && (m = u.pathname.match(/^\/(?:shorts|embed|live|v)\/([\w-]{6,})/))) id = m[1];
+        if (!id && (m = u.pathname.match(/^\/(shorts|embed|live|v)\/([\w-]{6,})/))) { id = m[2]; var shorts = m[1] === 'shorts'; }
       }
       var t = u.searchParams.get('t') || u.searchParams.get('start');
       if (t) { var tm = String(t).match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?$/); if (tm) start = (+tm[1] || 0) * 3600 + (+tm[2] || 0) * 60 + (+tm[3] || 0); }
-      if (id && /^[\w-]{6,}$/.test(id)) return { type: 'youtube', id: id, start: start, url: url };
+      if (id && /^[\w-]{6,}$/.test(id)) return { type: 'youtube', id: id, start: start, url: url, shorts: !!shorts };
       return { type: 'other', url: url };
     } catch (e) { return null; }
   }
@@ -348,7 +364,7 @@
       var d = ds.filter(function (x) { return x.id === set.deviceId; })[0] || ds.filter(function (x) { return x.is_active; })[0] ||
               ds.filter(function (x) { return /smartphone/i.test(x.type); })[0] || ds[0];
       if (!d) throw spErr('noDevice');
-      this.dev = d.id; return d.id;
+      this.dev = d.id; this.devName = d.name; return d.id;
     },
     body: function (uri, pos) { return /^spotify:(track|episode):/.test(uri) ? { uris: [uri], position_ms: Math.max(0, Math.round(pos)) } : { context_uri: uri }; },
     play: async function (uri, frac, lead) {
@@ -499,6 +515,10 @@
       if (txt !== lastBad) { lastBad = txt; toast('Dieser QR-Code enthält keinen bekannten Link.'); }
       Scan.pauseUntil = Date.now() + 1200; return;
     }
+    if (l.type === 'other' && /^https:\/\/nk4ble\.github\.io\/qr-cardgame/i.test(l.url)) {
+      if (txt !== lastBad) toast('Das ist die Karte zum Öffnen der App. Du bist schon drin.');
+      lastBad = txt; Scan.pauseUntil = Date.now() + 1500; return;
+    }
     lastBad = '';
     if (navigator.vibrate) try { navigator.vibrate(40); } catch (e) {}
     $('#camBox').classList.add('hit'); setTimeout(function () { $('#camBox').classList.remove('hit'); }, 300);
@@ -561,16 +581,33 @@
     msg.textContent = txt; msg.className = 'msg' + (s === 'error' ? ' bad' : s === 'needDevice' ? ' warn' : '');
     drawRing();
   }
+  var SPK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a10 10 0 0 1 0 14"/></svg>';
+  var BT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m7 7 10 10-5 5V2l5 5L7 17"/></svg>';
+  function renderOut() {
+    var el = $('#outTxt'), txt = '', ic = SPK;
+    if (native) {
+      try { var o = String(window.AndroidSpotify.audioOutput() || ''), i = o.indexOf(':'); if (i > 0) { txt = o.slice(i + 1); if (o.slice(0, i) === 'bt') ic = BT; } } catch (e) {}
+    } else if (Web.devName) txt = 'Spotify auf ' + Web.devName;
+    el.innerHTML = txt ? ic + '<span></span>' : '';
+    if (txt) el.querySelector('span').textContent = txt;
+  }
+  setInterval(function () { if (view === 'play' && !document.hidden) renderOut(); }, 3000);
   async function startSong(uri) {
+    if (!native && !Web.loggedIn()) {
+      try { localStorage.setItem('qrkartenspiel.pending', uri); } catch (e) {}
+      show('play'); cur = { uri: uri, start: 0, state: 'loading', msg: 'Einmalige Anmeldung bei Spotify …' }; renderPlay();
+      try { await Web.login(); } catch (e) { fail(e); }
+      return;
+    }
     var my = ++tok;
     timerClear(); T.total = stopMs(); T.left = T.total;
     cur = { uri: uri, start: 0, state: 'loading', msg: '' };
-    show('play'); renderPlay();
+    show('play'); renderPlay(); renderOut();
     var frac = set.random && /^spotify:track:/.test(uri) ? Math.random() : 0;
     try {
       var pos = await SP.play(uri, frac, Math.max(stopMs(), 30000));
       if (my !== tok) return;
-      cur.start = pos || 0; cur.state = 'playing'; renderPlay(); timerStart();
+      cur.start = pos || 0; cur.state = 'playing'; renderPlay(); timerStart(); renderOut();
     } catch (e) { if (my !== tok || (e && e.code === 'superseded')) return; fail(e); }
   }
   function fail(e) {
@@ -597,7 +634,34 @@
   $('#oNext').addEventListener('click', nextCard);
 
   /* ---------- Video ---------- */
+  var vid = { id: '', portrait: false };
+  var OKEY = 'qrkartenspiel.orient';
+  function orientStore() { try { return JSON.parse(localStorage.getItem(OKEY) || '{}'); } catch (e) { return {}; } }
+  function fitVideo() {
+    var box = $('#vbox'), wrap = $('#vwrap');
+    if (view !== 'video') return;
+    var r = vid.portrait ? 9 / 16 : 16 / 9, W = wrap.clientWidth, H = wrap.clientHeight;
+    var w = Math.min(W, H * r); box.style.width = Math.floor(w) + 'px'; box.style.height = Math.floor(w / r) + 'px'; box.style.aspectRatio = 'auto';
+    $('#vOrient').textContent = vid.portrait ? 'Als Querformat zeigen' : 'Als Hochformat zeigen';
+  }
+  function setOrient(id, portrait, remember) {
+    if (id !== vid.id) return;
+    vid.portrait = portrait; fitVideo();
+    if (remember) { var o = orientStore(); o[id] = portrait ? 'p' : 'l'; try { localStorage.setItem(OKEY, JSON.stringify(o)); } catch (e) {} }
+  }
+  $('#vOrient').addEventListener('click', function () { setOrient(vid.id, !vid.portrait, true); });
+  window.addEventListener('resize', fitVideo);
+  function detectOrient(l) {
+    var saved = orientStore()[l.id];
+    if (saved) { setOrient(l.id, saved === 'p', false); return; }
+    if (l.shorts) { setOrient(l.id, true, false); return; }
+    fetch('https://noembed.com/embed?url=' + encodeURIComponent('https://www.youtube.com/watch?v=' + l.id))
+      .then(function (r) { return r.json(); })
+      .then(function (j) { if (j && j.width && j.height) setOrient(l.id, +j.height > +j.width, false); })
+      .catch(function () {});
+  }
   function playVideo(l) {
+    vid = { id: l.id, portrait: !!l.shorts };
     show('video');
     var f = document.createElement('iframe');
     f.src = 'https://www.youtube.com/embed/' + encodeURIComponent(l.id) + '?autoplay=1&playsinline=1&rel=0&enablejsapi=1' + (l.start ? '&start=' + l.start : '') + '&origin=' + encodeURIComponent(location.origin);
@@ -605,13 +669,14 @@
     f.referrerPolicy = 'strict-origin-when-cross-origin';
     f.title = 'Video';
     $('#vbox').textContent = ''; $('#vbox').appendChild(f);
+    fitVideo(); detectOrient(l);
     $('#videoMsg').textContent = native ? '' : 'Startet das Video nicht von selbst, tippe auf das Bild.';
   }
 
   /* ---------- Einstellungen ---------- */
   function openSheet() {
     $('#sheet').hidden = false; Scan.stop();
-    $('#clientId').value = set.clientId; $('#optRandom').checked = set.random; $('#optStop').value = String(set.stop);
+    $('#clientId').value = set.clientId === DEFAULT_CLIENT_ID ? '' : set.clientId; $('#optRandom').checked = set.random; $('#optStop').value = String(set.stop);
     $('#introCard').hidden = !!set.clientId;
     renderStatus();
     if (!native && Web.loggedIn()) loadDevices(true);
@@ -620,7 +685,7 @@
   $('#setBtn').addEventListener('click', openSheet);
   $('#sheetClose').addEventListener('click', closeSheet);
   $('#clientId').addEventListener('input', function (e) {
-    var v = e.target.value.trim(); if (v === set.clientId) return;
+    var v = e.target.value.trim() || DEFAULT_CLIENT_ID; if (v === set.clientId) return;
     set.clientId = v; saveSet();
     if (!native && Web.tok && Web.tok.cid !== v) Web.logout();
     renderStatus();
@@ -688,6 +753,21 @@
     if (view === 'scan' && $('#sheet').hidden) Scan.start();
     if (cur && cur.state === 'needDevice') startSong(cur.uri);
   });
+  function banner(txt, href, key) {
+    try { if (localStorage.getItem(key)) return; } catch (e) {}
+    $('#updTxt').textContent = txt; $('#updLink').href = href; $('#updBanner').hidden = false;
+    $('#updX').onclick = function () { $('#updBanner').hidden = true; try { localStorage.setItem(key, '1'); } catch (e) {} };
+  }
+  var APK = 'https://github.com/NK4ble/qr-cardgame/releases/latest/download/QR-Kartenspiel.apk';
+  async function checkUpdate() {
+    if (!native || typeof window.AndroidSpotify.appVersion !== 'function') return;
+    try {
+      var r = await fetch('https://api.github.com/repos/NK4ble/qr-cardgame/releases/latest', { cache: 'no-store' });
+      if (!r.ok) return;
+      var j = await r.json(), n = parseInt(String(j.tag_name || '').replace(/\D/g, ''), 10), mine = +window.AndroidSpotify.appVersion();
+      if (n > mine) banner('Neue App-Version verfügbar.', APK, 'qrkartenspiel.skip.' + n);
+    } catch (e) {}
+  }
   async function init() {
     $('#ver').textContent = 'Version ' + VERSION + (native ? ', Android-App' : ', Web');
     if (!native) {
@@ -699,9 +779,12 @@
       }
     }
     renderStatus();
-    show('scan');
+    var pend = null; try { pend = localStorage.getItem('qrkartenspiel.pending'); localStorage.removeItem('qrkartenspiel.pending'); } catch (e) {}
+    if (pend && !native && Web.loggedIn()) startSong(pend); else show('scan');
     if (!set.clientId) openSheet();
     else if (native) Nat.connect().catch(function () {});
+    if (native) checkUpdate();
+    else if (/Android/i.test(navigator.userAgent)) banner('Für Android gibt es eine eigene App, Spotify läuft dort zuverlässiger.', APK, 'qrkartenspiel.noapp');
   }
   init();
 })();
