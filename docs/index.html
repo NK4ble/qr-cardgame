@@ -92,7 +92,8 @@
   /* Video */
   .vwrap { flex: 1; display: grid; place-items: center; min-height: 0; overflow: hidden; }
   .vbox { width: 100%; aspect-ratio: 16/9; border-radius: 14px; overflow: hidden; background: #000; }
-  .vrow { display: flex; justify-content: center; margin-top: 8px; }
+  .vrow { display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+  #vVideo.combo .ctrls { display: none; }
   #vVideo .ctrls { padding-top: 4px; } #vVideo .round.big { width: 76px; height: 76px; } #vVideo .next { margin-top: 12px; }
   .out { display: inline-flex; align-items: center; gap: 7px; font-size: 14px; color: var(--muted); min-height: 1.4em; margin: 0; }
   .out svg { width: 16px; height: 16px; flex: none; }
@@ -176,7 +177,7 @@
 
   <section class="view" id="vVideo" hidden aria-label="Video">
     <div class="vwrap" id="vwrap"><div class="vbox" id="vbox"></div></div>
-    <div class="vrow"><button class="btn small" id="vOrient" type="button">Hochformat</button></div>
+    <div class="vrow"><button class="btn small" id="vOrient" type="button">Hochformat</button><button class="btn small" id="vSkip" type="button" hidden>Weiter zum Song</button></div>
     <p class="msg" id="videoMsg"></p>
     <div class="ctrls">
       <div class="side"><button class="round" id="vStop" type="button" aria-label="Stopp"><svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg></button><span class="lbl">Stopp</span></div>
@@ -278,7 +279,7 @@
 <script>
 (function () {
   'use strict';
-  var VERSION = '1.7';
+  var VERSION = '1.8';
   var KEY = 'qrkartenspiel.v1', TKEY = 'qrkartenspiel.token', PKEY = 'qrkartenspiel.pkce';
   var NATIVE_REDIRECT = 'qrkartenspiel://callback';
   var SCOPES = 'user-modify-playback-state user-read-playback-state';
@@ -296,8 +297,16 @@
   function toast(t, ms) { var el = $('#toast'); el.textContent = t; el.hidden = false; clearTimeout(toastT); toastT = setTimeout(function () { el.hidden = true; }, ms || 2800); }
 
   /* ---------- Links ---------- */
+  function parseCombo(s) {
+    var i = s.indexOf('#'); if (i < 0 || !/^https?:\/\//i.test(s)) return null;
+    var p = new URLSearchParams(s.slice(i + 1)), v = p.get('v'), sp = p.get('s');
+    if (!v || !sp || !/^[\w-]{6,}$/.test(v)) return null;
+    var m = sp.match(/^(?:(track|album|playlist|episode):)?([A-Za-z0-9]{22})$/); if (!m) return null;
+    return { type: 'combo', video: { type: 'youtube', id: v, start: parseInt(p.get('t'), 10) || 0, shorts: p.get('o') === 'p' }, uri: 'spotify:' + (m[1] || 'track') + ':' + m[2], url: s };
+  }
   function parseLink(text) {
     var s = String(text || '').trim(), m;
+    var cb = parseCombo(s); if (cb) return cb;
     if ((m = s.match(/https?:\/\/open\.spotify\.com\/(?:intl-[a-z-]+\/)?(?:embed\/)?(track|album|playlist|episode|show|artist)\/([A-Za-z0-9]{22})/i)) ||
         (m = s.match(/spotify:(track|album|playlist|episode|show|artist):([A-Za-z0-9]{22})/i))) {
       return { type: 'spotify', kind: m[1].toLowerCase(), uri: 'spotify:' + m[1].toLowerCase() + ':' + m[2], url: s };
@@ -569,7 +578,8 @@
     openLink(l);
   }
   function openLink(l) {
-    if (l.type === 'spotify') startSong(l.uri);
+    if (l.type === 'combo') playVideo(l.video, l.uri);
+    else if (l.type === 'spotify') startSong(l.uri);
     else if (l.type === 'youtube') playVideo(l);
     else {
       show('other');
@@ -738,9 +748,13 @@
   $('#vStop').addEventListener('click', function () { ytCmd('pauseVideo'); ytCmd('seekTo', [vid.start || 0, true]); ytCmd('pauseVideo'); setYtState('stopped'); });
   $('#vAgain').addEventListener('click', function () { ytCmd('seekTo', [vid.start || 0, true]); ytCmd('playVideo'); setYtState('playing'); });
   function stopVideo() { ytCmd('pauseVideo'); try { if (yt && yt.destroy) yt.destroy(); } catch (e) {} yt = null; }
-  function playVideo(l) {
+  var vidTok = 0;
+  function toSong() { var u = vid.then; if (!u || view !== 'video') return; vid.then = null; stopVideo(); startSong(u); }
+  $('#vSkip').addEventListener('click', toSong);
+  function playVideo(l, thenUri) {
     stopVideo();
-    vid = { id: l.id, portrait: !!l.shorts, start: l.start || 0 };
+    vid = { id: l.id, portrait: !!l.shorts, start: l.start || 0, then: thenUri || null, tok: ++vidTok };
+    $('#vVideo').classList.toggle('combo', !!thenUri); $('#vSkip').hidden = !thenUri;
     ytState = native ? 'playing' : 'paused'; renderVideoBtns();
     show('video');
     var f = document.createElement('iframe');
@@ -749,15 +763,15 @@
     f.referrerPolicy = 'strict-origin-when-cross-origin';
     f.title = 'Video'; f.id = 'ytFrame';
     $('#vbox').textContent = ''; $('#vbox').appendChild(f);
-    var myId = l.id;
+    var myTok = vid.tok;
     loadYtApi().then(function () {
-      if (vid.id !== myId || !window.YT || !window.YT.Player || !document.getElementById('ytFrame')) return;
+      if (vid.tok !== myTok || !window.YT || !window.YT.Player || !document.getElementById('ytFrame')) return;
       try {
         yt = new window.YT.Player('ytFrame', { events: { onStateChange: function (e) {
-          if (vid.id !== myId) return;
+          if (vid.tok !== myTok) return;
           if (e.data === 1) setYtState('playing');
           else if (e.data === 2 && ytState !== 'stopped') setYtState('paused');
-          else if (e.data === 0) setYtState('ended');
+          else if (e.data === 0) { setYtState('ended'); if (vid.then) setTimeout(toSong, 600); }
         } } });
       } catch (e) { yt = null; }
     });
@@ -881,7 +895,9 @@
     }
     renderStatus();
     var pend = null; try { pend = localStorage.getItem('qrkartenspiel.pending'); localStorage.removeItem('qrkartenspiel.pending'); } catch (e) {}
-    if (pend && !native && Web.loggedIn()) startSong(pend); else show('scan');
+    var combo = !native && location.hash ? parseCombo(location.href) : null;
+    if (combo) { history.replaceState(null, '', location.pathname + location.search); openLink(combo); }
+    else if (pend && !native && Web.loggedIn()) startSong(pend); else show('scan');
     if (!set.clientId) openSheet();
     else if (native) Nat.connect().catch(function () {});
     if (native) checkUpdate();
