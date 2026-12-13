@@ -279,7 +279,7 @@
 <script>
 (function () {
   'use strict';
-  var VERSION = '1.8';
+  var VERSION = '1.9';
   var KEY = 'qrkartenspiel.v1', TKEY = 'qrkartenspiel.token', PKEY = 'qrkartenspiel.pkce';
   var NATIVE_REDIRECT = 'qrkartenspiel://callback';
   var SCOPES = 'user-modify-playback-state user-read-playback-state';
@@ -411,10 +411,26 @@
     play: async function (uri, frac, lead) {
       var dev = await this.device(), pos = 0, m = /^spotify:track:(\w+)$/.exec(uri);
       if (frac > 0 && m) {
-        try { var t = await this.api('GET', '/tracks/' + m[1]); pos = Math.floor(Math.max(0, (t.duration_ms || 0) - lead - 3000) * frac); } catch (e) { if (e.code === 'login') throw e; pos = 0; }
+        var dur = 0;
+        try { var t = await this.api('GET', '/tracks/' + m[1]); dur = (t && t.duration_ms) || 0; } catch (e) { if (e.code === 'login') throw e; }
+        /* Länge unbekannt: vorsichtig zwischen Sekunde 20 und 80 starten */
+        pos = dur > 0 ? Math.floor(Math.max(0, dur - lead - 3000) * frac) : Math.floor(20000 + 60000 * frac);
       }
       await this.api('PUT', '/me/player/play?device_id=' + encodeURIComponent(dev), this.body(uri, pos));
+      if (pos > 5000) this.checkStart(uri, pos, dev);
       return pos;
+    },
+    /* Manche Geräte ignorieren die Startposition und spielen von vorn: dann nachträglich an die Stelle springen */
+    checkStart: function (uri, pos, dev) {
+      var self = this;
+      [1200, 3000].forEach(function (ms) {
+        setTimeout(function () {
+          self.api('GET', '/me/player').then(function (j) {
+            if (!j || !j.item || 'spotify:track:' + j.item.id !== uri) return;
+            if ((j.progress_ms || 0) < pos - 4000) return self.api('PUT', '/me/player/seek?position_ms=' + Math.round(pos) + '&device_id=' + encodeURIComponent(dev));
+          }).catch(function () {});
+        }, ms);
+      });
     },
     pause: function () { return this.api('PUT', '/me/player/pause' + (this.dev ? '?device_id=' + encodeURIComponent(this.dev) : '')).catch(function () {}); },
     resume: function () { return this.api('PUT', '/me/player/play' + (this.dev ? '?device_id=' + encodeURIComponent(this.dev) : '')); },
@@ -441,8 +457,13 @@
       if (self.waitP) self.waitP.rej(spErr('superseded'));
       /* Zufallsstart über die Web API: Song startet direkt an der Stelle, auch über Spotify Connect.
          Klappt das nicht, übernimmt die App-Steuerung (kurz stumm, dann Sprung). */
+      /* Nur wenn gerade ein Spotify-Connect-Gerät (Soundbar, Lautsprecher, PC) spielt, über die Web API starten.
+         Auf dem Handy selbst nimmt die App-Steuerung den bewährten Weg (kurz stumm, dann Sprung). */
       if (frac > 0 && /^spotify:track:/.test(uri) && Web.loggedIn()) {
-        try { return await Web.play(uri, frac, lead); } catch (e) { /* weiter mit App-Steuerung */ }
+        try {
+          var act = (await Web.devices()).filter(function (d) { return d.is_active; })[0];
+          if (act && !/smartphone/i.test(act.type)) return await Web.play(uri, frac, lead);
+        } catch (e) { /* weiter mit App-Steuerung */ }
       }
       return new Promise(function (res, rej) { self.waitP = { res: res, rej: rej }; window.AndroidSpotify.play(uri, frac, lead); });
     },
